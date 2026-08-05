@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Dashboard - Book Manager</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        #bg-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            opacity: 0.5;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.92);
+        }
+    </style>
+</head>
+
+<body class="bg-light">
+    <canvas id="bg-canvas"></canvas>
+
+    <div class="container py-5">
+
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h1 class="h3 mb-0">Dashboard</h1>
+            <a href="{{ url_for('home') }}" class="btn btn-outline-secondary">&larr; Back to books</a>
+        </div>
+
+        <div class="row text-center mb-4">
+            <div class="col">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="fs-4">{{ total_books }}</div>
+                        <div class="text-muted small">Total books</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="fs-4">{{ completed_books }}</div>
+                        <div class="text-muted small">Completed</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="fs-4">{{ pending_books }}</div>
+                        <div class="text-muted small">Pending</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if total_books == 0 %}
+        <div class="alert alert-secondary">
+            No books yet, so there's nothing to chart. <a href="{{ url_for('add_book') }}">Add a book</a> to see
+            analytics here.
+        </div>
+        {% else %}
+        <div class="row">
+            <div class="col-md-6 mb-4">
+                <div class="card">
+                    <div class="card-body">
+                        <h2 class="h6">Books by category</h2>
+                        <canvas id="categoryChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6 mb-4">
+                <div class="card">
+                    <div class="card-body">
+                        <h2 class="h6">Reading status</h2>
+                        <canvas id="statusChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6 mb-4">
+                <div class="card">
+                    <div class="card-body">
+                        <h2 class="h6">Total price by category</h2>
+                        <canvas id="priceChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+    </div>
+
+    <!--
+    All server-side data lives in this one JSON island. type="application/json"
+    means browsers and editors/linters never try to parse this block as
+    JavaScript, so Jinja's templating syntax inside it can't produce JS
+    syntax errors. The script block below reads this and is plain, valid
+    JavaScript with no template syntax mixed in.
+-->
+    <script id="dashboard-data" type="application/json">
+    {{ {
+        "categoryLabels": category_labels,
+        "categoryCounts": category_counts,
+        "priceLabels": price_labels,
+        "priceTotals": price_totals,
+        "completedBooks": completed_books,
+        "pendingBooks": pending_books
+    } | tojson }}
+</script>
+
+    <script>
+        var dashboardData = JSON.parse(document.getElementById('dashboard-data').textContent);
+
+        if (dashboardData.categoryLabels.length > 0) {
+            new Chart(document.getElementById('categoryChart'), {
+                type: 'pie',
+                data: {
+                    labels: dashboardData.categoryLabels,
+                    datasets: [{
+                        data: dashboardData.categoryCounts,
+                        backgroundColor: ['#0d6efd', '#20c997', '#ffc107', '#dc3545', '#6f42c1', '#fd7e14']
+                    }]
+                },
+                options: { responsive: true }
+            });
+
+            new Chart(document.getElementById('statusChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['Completed', 'Pending'],
+                    datasets: [{
+                        data: [dashboardData.completedBooks, dashboardData.pendingBooks],
+                        backgroundColor: ['#198754', '#adb5bd']
+                    }]
+                },
+                options: { responsive: true }
+            });
+
+            new Chart(document.getElementById('priceChart'), {
+                type: 'bar',
+                data: {
+                    labels: dashboardData.priceLabels,
+                    datasets: [{
+                        label: 'Total price',
+                        data: dashboardData.priceTotals,
+                        backgroundColor: '#0d6efd'
+                    }]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true } } }
+            });
+        }
+
+        // ---- Three.js: purely decorative floating-particle background ----
+        // Has no effect on app logic. If Three.js fails to load for any reason,
+        // initBackground() just returns early and the rest of the page is
+        // completely unaffected.
+        (function initBackground() {
+            if (typeof THREE === 'undefined') {
+                return;
+            }
+
+            var canvas = document.getElementById('bg-canvas');
+            var renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+
+            var scene = new THREE.Scene();
+            var camera = new THREE.PerspectiveCamera(
+                60, window.innerWidth / window.innerHeight, 0.1, 1000
+            );
+            camera.position.z = 30;
+
+            var particleCount = 150;
+            var positions = new Float32Array(particleCount * 3);
+            for (var i = 0; i < particleCount * 3; i++) {
+                positions[i] = (Math.random() - 0.5) * 60;
+            }
+            var geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            var material = new THREE.PointsMaterial({ color: 0x0d6efd, size: 0.4 });
+            var particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+
+            function animate() {
+                requestAnimationFrame(animate);
+                particles.rotation.y += 0.0008;
+                particles.rotation.x += 0.0003;
+                renderer.render(scene, camera);
+            }
+            animate();
+
+            window.addEventListener('resize', function () {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        })();
+    </script>
+</body>
+
+</html>
